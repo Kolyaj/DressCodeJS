@@ -420,3 +420,42 @@ describe('CLI bin/index.js', function() {
         });
     });
 });
+
+describe('ComponentNames', () => {
+    var {ComponentNames} = require('../lib/ComponentNames');
+
+    it('первое имя получает номер 0, 37-е — "10" (base36)', () => {
+        var names = new ComponentNames();
+        assert.equal(names.getKey('Foo', false), '0');
+        for (var i = 1; i < 36; i++) {
+            names.getKey('X' + i, false);
+        }
+        assert.equal(names.getKey('X36', false), '10');
+    });
+
+    it('computed-запись нормализуется в точки; debug-ключ — полное имя', () => {
+        var names = new ComponentNames();
+        assert.equal(names.getKey("Foo['bar']", true), 'Foo.bar');
+        assert.deepEqual(names.getDict(), ['Foo.bar']);
+        assert.equal(names.getKey('Foo.bar', false), '0');
+    });
+
+    it('имя, уже стоящее в словаре, сохраняет свой индекс', () => {
+        var names = new ComponentNames();
+        names.setDict(['A', 'B']);
+        // 'A' стоит в словаре под индексом 0 — ключ '0'; 'C' добавляется третьим — '2'.
+        assert.equal(names.getKey('A', false), '0');
+        assert.equal(names.getKey('C', false), '2');
+        assert.deepEqual(names.getDict(), ['A', 'B', 'C']);
+    });
+
+    it('setDict/getDict работают с копиями', () => {
+        var names = new ComponentNames();
+        var dict = ['Foo'];
+        names.setDict(dict);
+        dict.push('Evil');
+        assert.deepEqual(names.getDict(), ['Foo']);
+        names.getDict().push('Evil');
+        assert.deepEqual(names.getDict(), ['Foo']);
+    });
+});
