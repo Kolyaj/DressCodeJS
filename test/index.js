@@ -260,6 +260,19 @@ describe('Dresscode', () => {
         });
     });
 
+    describe('Корректность сборки: глобальный контейнер', () => {
+        fs.readdirSync(path.join(__dirname, 'tests', 'global-container')).forEach((fname) => {
+            if (/\.js$/.test(fname)) {
+                it('global-container/' + fname.substr(0, fname.length - 3), async() => {
+                    var test = await readTest(path.join('global-container', fname));
+                    mock(test.files);
+                    var result = await new DressCode(true, false, 'R').compile(test.input);
+                    assert.equal(result.trim(), test.output.trim());
+                });
+            }
+        });
+    });
+
     describe('Ренейм в глобальный контейнер', () => {
         afterEach(() => {
             mock.restore();
