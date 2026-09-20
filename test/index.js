@@ -459,3 +459,46 @@ describe('ComponentNames', () => {
         assert.deepEqual(names.getDict(), ['Foo']);
     });
 });
+
+describe('ecma-parser', () => {
+    var ecmaParser = require('../lib/ecma-parser');
+
+    it('usage несёт end и leftEnd по range узлов', () => {
+        var code = 'var a = Foo.bar();\n';
+        var {usages} = ecmaParser.parse(code);
+        var usage = usages[0];
+        assert.equal(usage.cname, 'Foo.bar');
+        assert.equal(code.substring(usage.start, usage.end), 'Foo.bar');
+        assert.equal(code.substring(usage.start, usage.leftEnd), 'Foo');
+    });
+
+    it('у цепочки leftEnd — конец объекта, end — конец всей цепочки', () => {
+        var code = 'x = Foo.App.prototype;\n';
+        var {usages} = ecmaParser.parse(code);
+        var usage = usages[0];
+        assert.equal(usage.cname, 'Foo.App.prototype');
+        assert.equal(code.substring(usage.start, usage.leftEnd), 'Foo.App');
+        assert.equal(code.substring(usage.start, usage.end), 'Foo.App.prototype');
+    });
+
+    it('variables: деклараторы верхнеуровневых var', () => {
+        var code = 'var Foo = {};\nvar a, b = 1;\n';
+        var {variables} = ecmaParser.parse(code);
+        assert.deepEqual(variables.map((v) => v.name), ['Foo', 'a', 'b']);
+        // esprima-next statement ranges include the trailing semicolon.
+        assert.equal(code.substring(variables[0].start, variables[0].end), 'var Foo = {};');
+    });
+
+    it('variables: LHS присваивания одинокого идентификатора', () => {
+        var code = 'var a = 1;\nFoo = 2;\n';
+        var {variables} = ecmaParser.parse(code);
+        assert.deepEqual(variables.map((v) => v.name), ['a', 'Foo']);
+    });
+
+    it('синтаксическая ошибка: usages и variables пусты', () => {
+        var result = ecmaParser.parse('Foo.bar();\nvar x =;\n');
+        assert.ok(result.error);
+        assert.deepEqual(result.usages, []);
+        assert.deepEqual(result.variables, []);
+    });
+});
