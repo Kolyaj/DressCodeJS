@@ -319,6 +319,67 @@ describe('Dresscode', () => {
             assert.ok(result.indexOf('Foo.bar();') > -1, result);
         });
     });
+
+    describe('Гард глобального контейнера', () => {
+        afterEach(() => {
+            mock.restore();
+        });
+
+        var lib = {
+            '/js-libs/.dresscode': '.',
+            '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.bar = function() {};\n',
+            '/js-dev/.dresscode': '../js-libs',
+            '/js-dev/index.js': 'Foo.bar();\n'
+        };
+
+        it('без //#imports гард — в начале вывода, ровно один раз', async() => {
+            mock(lib);
+            var result = await new DressCode(true, false, 'R').compile('/js-dev/index.js');
+            assert.ok(result.indexOf('var R = typeof R === \'undefined\' ? {} : R;') === 0, result);
+            assert.equal(result.split('var R = typeof R').length - 1, 1);
+        });
+
+        it('с //#imports на первой строке гард — на позиции маркера, до кода', async() => {
+            mock(lib);
+            var result = await new DressCode(true, false, 'R').compileCode('/js-dev/index.js', '//#imports\nFoo.bar();\n');
+            assert.ok(result.indexOf('var R = typeof R') < result.indexOf('R[\'Foo.bar\']();'), result);
+            assert.equal(result.split('var R = typeof R').length - 1, 1);
+        });
+
+        it('с //#imports после кода: код идёт первым, гард — за ним', async() => {
+            mock(lib);
+            var result = await new DressCode(true, false, 'R').compileCode('/js-dev/index.js', 'Foo.bar();\n//#imports\n');
+            assert.ok(result.indexOf('R[\'Foo.bar\']();') < result.indexOf('var R = typeof R'), result);
+            assert.equal(result.split('var R = typeof R').length - 1, 1);
+        });
+
+        it('clearCache: гард перерегистрируется, повторная сборка корректна', async() => {
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.bar = function() {};\n',
+                '/js-dev/.dresscode': '../js-libs',
+                '/js-dev/index.js': 'Foo.bar();\n'
+            });
+            var dresscode = new DressCode(true, false, 'R');
+            var first = await dresscode.compile('/js-dev/index.js');
+            assert.ok(first.indexOf('var R = typeof R === \'undefined\' ? {} : R;') > -1, first);
+            mock.restore();
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.baz = function() {};\n',
+                '/js-dev/.dresscode': '../js-libs',
+                '/js-dev/index.js': 'Foo.baz();\n'
+            });
+            dresscode.clearCache();
+            var second = await dresscode.compile('/js-dev/index.js');
+            assert.ok(second.indexOf('var R = typeof R === \'undefined\' ? {} : R;') > -1, second);
+            assert.ok(second.indexOf('R[\'Foo.baz\']()') > -1, second);
+        });
+
+        it('Невалидное имя контейнера — ошибка при создании', () => {
+            assert.throws(() => new DressCode(false, false, '1bad'), /identifier/);
+        });
+    });
 });
 
 describe('CLI bin/index.js', function() {
