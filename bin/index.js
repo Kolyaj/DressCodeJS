@@ -87,6 +87,7 @@ program
     .option('--layer <layer>', 'build only code under this layer, don\'t use with --layers option')
     .option('--layers <layer>', 'one or more layers that will be included to output, dot\'t use with --layer option', collectArray, [])
     .option('--private-dict <path>', 'path to storage json-file for private names')
+    .option('--global-container <name>', 'rename all components and container functions to members of one shared object with this name; one object per output page')
     .option('--fail-on-errors', 'exit process if build error occured, by default it output new Error() expression');
 
 var args = program.parse(process.argv);
@@ -123,18 +124,20 @@ if (usageError) {
         args.set.debug = true;
     }
 
-    var dresscode = new DressCode(args.debug, args.failOnErrors);
+    var dresscode = new DressCode(args.debug, args.failOnErrors, args.globalContainer);
     var dictBefore = null; // словарь, как прочитан с диска: чтобы не переписывать без изменений
     Promise.resolve().then(() => {
         if (args.privateDict) {
             return fs.pathExists(args.privateDict).then((dictExists) => {
                 if (dictExists) {
                     return fs.readJson(args.privateDict).then((dict) => {
-                        if (!Array.isArray(dict)) {
-                            throw new Error(`Private names dictionary ${args.privateDict} should contain a JSON array.`);
+                        if (dict && Array.isArray(dict.private) && Array.isArray(dict.components)) {
+                            dictBefore = {private: dict.private, components: dict.components};
+                            dresscode.setPrivateNamesDict(dictBefore.private);
+                            dresscode.setComponentNamesDict(dictBefore.components);
+                        } else {
+                            throw new Error(`Private names dictionary ${args.privateDict} should contain a JSON object: {private: [...], components: [...]}.`);
                         }
-                        dictBefore = dict;
-                        dresscode.setPrivateNamesDict(dict);
                     });
                 }
             });
@@ -154,12 +157,15 @@ if (usageError) {
         }
     }).then(() => {
         if (args.privateDict) {
-            var dictAfter = dresscode.getPrivateNamesDict();
-            // Словарь за сборку только растёт. Если новых приватных имён не
-            // появилось, файл не переписываем: при параллельных сборках на
-            // общий словарь последний писавший перезаписывает предыдущего,
-            // а переписка без изменений лишь обновляет mtime.
-            if (dictBefore && dictAfter.length === dictBefore.length) {
+            var dictAfter = {
+                private: dresscode.getPrivateNamesDict(),
+                components: dresscode.getComponentNamesDict()
+            };
+            // Словари за сборку только растут. Если новых имён не появилось,
+            // файл не переписываем: при параллельных сборках на общий словарь
+            // последний писавший перезаписывает предыдущего, а переписка без
+            // изменений лишь обновляет mtime.
+            if (dictBefore && dictAfter.private.length === dictBefore.private.length && dictAfter.components.length === dictBefore.components.length) {
                 return;
             }
             return writeJsonAtomic(args.privateDict, dictAfter);

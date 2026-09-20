@@ -441,37 +441,37 @@ describe('CLI bin/index.js', function() {
         assert.ok(out1.indexOf('alert("_0_")') > -1, out1);
         assert.ok(out2.indexOf('alert("_0_")') > -1, out2);
         assert.equal(out1.trim(), out2.trim());
-        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), ['Foo']);
+        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), {private: ['Foo'], components: []});
     });
 
     it('$$ словарь: имя, уже стоящее в словаре, сохраняет свой индекс', async() => {
         var root = await setup();
-        fsExtra.writeJsonSync(path.join(root, 'dict.json'), ['Existing']);
+        fsExtra.writeJsonSync(path.join(root, 'dict.json'), {private: ['Existing'], components: []});
         var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--private-dict', 'dict.json']);
         assert.equal(result.code, 0, result.stderr);
         var out = fsExtra.readFileSync(path.join(root, 'app', 'build.js'), 'utf8');
         assert.ok(out.indexOf('alert("_1_")') > -1, out);
-        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), ['Existing', 'Foo']);
+        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), {private: ['Existing', 'Foo'], components: []});
     });
 
     it('$$ словарь: файл словаря (вместе с каталогом) создаётся, если его не было', async() => {
         var root = await setup();
         var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--private-dict', 'new-dir/dict.json']);
         assert.equal(result.code, 0, result.stderr);
-        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'new-dir', 'dict.json')), ['Foo']);
+        assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'new-dir', 'dict.json')), {private: ['Foo'], components: []});
     });
 
-    it('$$ словарь: несловарный (не массив) JSON-файл — понятная ошибка, а не краш', async() => {
+    it('$$ словарь: необъектный JSON-файл — понятная ошибка, а не краш', async() => {
         var root = await setup();
-        fsExtra.writeJsonSync(path.join(root, 'dict.json'), {not: 'array'});
+        fsExtra.writeJsonSync(path.join(root, 'dict.json'), 'not an object');
         var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--private-dict', 'dict.json']);
         assert.notEqual(result.code, 0);
-        assert.ok(result.stderr.indexOf('array') > -1, result.stderr);
+        assert.ok(result.stderr.indexOf('object') > -1, result.stderr);
     });
 
     it('$$ словарь: после сборки не остаётся временных файлов', async() => {
         var root = await setup();
-        fsExtra.writeJsonSync(path.join(root, 'dict.json'), ['Existing']);
+        fsExtra.writeJsonSync(path.join(root, 'dict.json'), {private: ['Existing'], components: []});
         var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--private-dict', 'dict.json']);
         assert.equal(result.code, 0, result.stderr);
         var leftovers = fsExtra.readdirSync(root).filter((name) => /\.tmp$/.test(name));
@@ -513,7 +513,7 @@ describe('CLI bin/index.js', function() {
 
         it('$$ словарь общий для всех файлов папки: индексы не пересекаются', async() => {
             var root = await setupFolder();
-            fsExtra.writeJsonSync(path.join(root, 'dict.json'), ['Existing']);
+            fsExtra.writeJsonSync(path.join(root, 'dict.json'), {private: ['Existing'], components: []});
             var result = await run(root, ['-i', 'app', '-o', 'build', '--private-dict', 'dict.json']);
             assert.equal(result.code, 0, result.stderr);
             var a = fsExtra.readFileSync(path.join(root, 'build', 'a.js'), 'utf8');
@@ -522,7 +522,58 @@ describe('CLI bin/index.js', function() {
             assert.ok(a.indexOf('alert("_1_")') > -1, a);
             assert.ok(b.indexOf('alert("_2_")') > -1, b);
             assert.ok(c.indexOf('alert("_1_")') > -1, c);
-            assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), ['Existing', 'Widget', 'Gadget']);
+            assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), {private: ['Existing', 'Widget', 'Gadget'], components: []});
+        });
+
+        describe('--global-container', () => {
+            it('файл-режим: юниты становятся R[номер], словарь — два списка', async() => {
+                var root = await setup();
+                var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--global-container', 'R', '--private-dict', 'dict.json']);
+                assert.equal(result.code, 0, result.stderr);
+                var out = fsExtra.readFileSync(path.join(root, 'app', 'build.js'), 'utf8');
+                assert.ok(out.indexOf('R[\'0\']();') > -1, out);
+                assert.ok(out.indexOf('R[\'1\'] = Foo;') > -1, out);
+                assert.ok(out.indexOf('var R = typeof R === \'undefined\' ? {} : R;') > -1, out);
+                assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), {private: ['Foo'], components: ['Foo.bar', 'Foo']});
+            });
+
+            it('две сборки с общим словарём: номера стабильны, выводы одинаковы', async() => {
+                var root = await setup();
+                var first = await run(root, ['-i', 'app/index.js', '-o', 'app/build1.js', '--global-container', 'R', '--private-dict', 'dict.json']);
+                assert.equal(first.code, 0, first.stderr);
+                var out1 = fsExtra.readFileSync(path.join(root, 'app', 'build1.js'), 'utf8');
+                var second = await run(root, ['-i', 'app/index.js', '-o', 'app/build2.js', '--global-container', 'R', '--private-dict', 'dict.json']);
+                assert.equal(second.code, 0, second.stderr);
+                var out2 = fsExtra.readFileSync(path.join(root, 'app', 'build2.js'), 'utf8');
+                assert.ok(out1.indexOf('R[\'0\']();') > -1, out1);
+                assert.ok(out2.indexOf('R[\'0\']();') > -1, out2);
+                assert.equal(out1.trim(), out2.trim());
+            });
+
+            it('без --private-dict: без предупреждения, файл не создаётся', async() => {
+                var root = await setup();
+                var result = await run(root, ['-i', 'app/index.js', '-o', 'app/build.js', '--global-container', 'R']);
+                assert.equal(result.code, 0, result.stderr);
+                assert.equal(result.stderr, '');
+                assert.ok(!fsExtra.existsSync(path.join(root, 'dict.json')));
+                var out = fsExtra.readFileSync(path.join(root, 'app', 'build.js'), 'utf8');
+                assert.ok(out.indexOf('R[\'0\']();') > -1, out);
+            });
+
+            it('папочный режим: общий словарь, номера не пересекаются, гард в каждом выходе', async() => {
+                var root = await setupFolder();
+                fsExtra.writeJsonSync(path.join(root, 'dict.json'), {private: ['Existing'], components: []});
+                var result = await run(root, ['-i', 'app', '-o', 'build', '--global-container', 'R', '--private-dict', 'dict.json']);
+                assert.equal(result.code, 0, result.stderr);
+                var a = fsExtra.readFileSync(path.join(root, 'build', 'a.js'), 'utf8');
+                var b = fsExtra.readFileSync(path.join(root, 'build', 'b.js'), 'utf8');
+                var c = fsExtra.readFileSync(path.join(root, 'build', 'sub', 'c.js'), 'utf8');
+                assert.ok(a.indexOf('R[\'0\']()') > -1, a);
+                assert.ok(b.indexOf('R[\'2\']()') > -1, b);
+                assert.equal(c, a);
+                assert.equal(a.split('var R = typeof R').length - 1, 1);
+                assert.deepEqual(fsExtra.readJsonSync(path.join(root, 'dict.json')), {private: ['Existing', 'Widget', 'Gadget'], components: ['Widget.render', 'Widget', 'Gadget.render', 'Gadget']});
+            });
         });
 
         it('Без -o в папочном режиме — понятная ошибка и ненулевой код', async() => {
