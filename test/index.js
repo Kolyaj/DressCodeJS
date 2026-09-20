@@ -259,6 +259,66 @@ describe('Dresscode', () => {
             assert.equal(result.trim(), 'alert("_0_");alert("_1_");alert("_0_");alert("_1_");')
         });
     });
+
+    describe('Ренейм в глобальный контейнер', () => {
+        afterEach(() => {
+            mock.restore();
+        });
+
+        it('Контейнер-функция: использование и декларация становятся R[...]', async() => {
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.bar = function() {};\n',
+                '/js-dev/.dresscode': '../js-libs'
+            });
+            var result = await new DressCode(true, false, 'R').compileCode('/js-dev/index.js', 'var a = Foo.bar;\nFoo.bar();\n');
+            assert.ok(result.indexOf('var a = R[\'Foo.bar\'];') > -1, result);
+            assert.ok(result.indexOf('R[\'Foo.bar\']();') > -1, result);
+            assert.ok(result.indexOf('R[\'Foo.bar\'] = function() {};') > -1, result);
+            assert.ok(result.indexOf('var Foo = {};') > -1, result);
+            assert.ok(result.indexOf('var a = Foo.bar') === -1, result);
+        });
+
+        it('Сохраняемый хвост: prototype и капс-константа остаются после ссылки', async() => {
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.VERSION = "1.0.0";\n',
+                '/js-libs/Foo/App.js': 'Foo.App = function() {};\nFoo.App.prototype.helper = function() {};\n',
+                '/js-dev/.dresscode': '../js-libs'
+            });
+            var result = await new DressCode(true, false, 'R').compileCode('/js-dev/index.js', 'var a = new Foo.App();\na.helper();\nconsole.log(Foo.VERSION);\nFoo.App.prototype;\n');
+            assert.ok(result.indexOf('new R[\'Foo.App\']()') > -1, result);
+            assert.ok(result.indexOf('R[\'Foo.App\'].prototype;') > -1, result);
+            assert.ok(result.indexOf('R[\'Foo\'].VERSION') > -1, result);
+            assert.ok(result.indexOf('a.helper();') > -1, result);
+            assert.ok(result.indexOf('Foo.App.prototype;') === -1, result);
+        });
+
+        it('Не-компоненты не трогаются', async() => {
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.bar = 1;\n',
+                '/js-dev/.dresscode': '../js-libs'
+            });
+            var result = await new DressCode(true, false, 'R').compileCode('/js-dev/index.js', 'var m = Math.max(1, 2);\nvar o = {};\no.x = 1;\nvar w = window.Foo.bar;\nvar f = Foo.bar;\n');
+            assert.ok(result.indexOf('Math.max(1, 2)') > -1, result);
+            assert.ok(result.indexOf('o.x = 1;') > -1, result);
+            assert.ok(result.indexOf('window.Foo.bar') > -1, result);
+            assert.ok(result.indexOf('var f = R[\'Foo.bar\'];') > -1, result);
+            assert.ok(result.indexOf('var f = Foo.bar') === -1, result);
+        });
+
+        it('Без контейнера: ни одного R[...], поведение как раньше', async() => {
+            mock({
+                '/js-libs/.dresscode': '.',
+                '/js-libs/Foo/index.js': 'var Foo = {};\nFoo.bar = function() {};\n',
+                '/js-dev/.dresscode': '../js-libs'
+            });
+            var result = await new DressCode(true, false).compileCode('/js-dev/index.js', 'Foo.bar();\n');
+            assert.ok(result.indexOf('R[') === -1, result);
+            assert.ok(result.indexOf('Foo.bar();') > -1, result);
+        });
+    });
 });
 
 describe('CLI bin/index.js', function() {
