@@ -1,7 +1,7 @@
 ---
 name: dresscode-agent-skill
 display-name: DressCodeJS
-description: "Use when working with a DressCodeJS project (npm: dresscodejs): .dresscode, js-libs/js-dev layout, component naming, building, $$ macro, private-dict, layers. Использовать при разработке проектов по методологии DressCode."
+description: "Use when working with a DressCodeJS project (npm: dresscodejs): .dresscode, js-libs/js-dev layout, component naming, building, $$ macro, private-dict, layers, conditional-compilation semantics (//#if, //#set, --set, labels). Использовать при разработке проектов по методологии DressCode. Семантику условной сборки проверять здесь, а не в исходниках dresscodejs/jossy."
 ---
 
 # DressCodeJS
@@ -117,7 +117,14 @@ node_modules/<имя пакета>/lib
 
 `#require` в большинстве случаев не нужен — DressCode сам подключает зависимости. Нужен он, когда в базовый файл сайта должен попасть код, не используемый в этом файле, но используемый во всех остальных: напр. компоненты `MyProject.App1`/`MyProject.App2` наследуют `MyProject.AbstractApp`, сборка идёт в `index.js` + `app1.js` + `app2.js` — тогда в `index.js` пишем `//#require MyProject.AbstractApp`, а в `app1.js`/`app2.js` — `//#without index.js`.
 
-DressCode поддерживает и остальные директивы Jossy.
+Помимо перечисленных, DressCode поддерживает остальные директивы Jossy:
+
+| Директива | Назначение |
+|---|---|
+| `//#include file[::label…]` | подключить файл в текущей точке (не в блок imports) |
+| `//#import file[::label…]` | подключить файл в блок imports |
+| `//#label имя` / `//#endlabel` | именованная область кода — включается по `labels` в `compile(…)` (см. раздел «Условная сборка и слои») |
+| `//#define search replacement` | глобальная текстовая подстановка: каждое вхождение `search` (первое слово аргумента, как строковый литерал, не регулярка) в блоке кода заменяется на остальной текст аргумента |
 
 ## Условная сборка и слои
 
@@ -134,6 +141,15 @@ console.log(...);
 ```
 
 `-d, --debug` автоматически задаёт флаг `debug` — отладочные строки не попадают в боевые сборки.
+
+Семантика оценки (jossy-парсер dresscodejs):
+
+- `//#if flag` — ветка попадает в результат только если `flag` истинный в контексте; `//#if not flag` — только если `flag` отсутствует/ложный. Значение флага не читается, только истинность.
+- Директивы всегда вырезаются из результата: целострочные (`//#имя …`) — вместе со строкой, инлайновые (`/*#имя …#*/`) — как маркеры. При истинном условии остаётся только код ветки; при ложном — ничего.
+- `//#if` не вкладывается (вложенный — ошибка сборки); `//#label`/`//#layer` — только на корневом уровне.
+- `//#set <имя>` — флаг `true`, `//#unset <имя>` — `false`; из аргумента берётся только первое слово.
+- CLI `--set <flag>` — только булевы флаги (значения не передаются); произвольный контекст — через Node-API `compile(file, context, labels, layers)`.
+- `labels`: пустой массив — все области `//#label` включаются (CLI всегда передаёт `[]`); `['']` — только базовый код.
 
 Слои позволяют собрать **только** код слоя, исключив базовый:
 
@@ -207,7 +223,7 @@ dresscode.compile('static/js-dev/index.js', {debug: true}).then((result) => {
 ```
 
 - `compile(file, context, labels, layers)` — `context`: объект булевых флагов для `//#if`; `labels`: области собираемого файла (`['']` — только базовый код, список имён — базовый код плюс перечисленные области); `layers`: строка (только слой) или массив (база плюс слои).
-- `compileCode(virtualFile, content)` — собирает строку кода как файл по указанному пути.
+- `compileCode(virtualFile, content)` — собирает строку кода как файл по указанному пути. Контент кэшируется в экземпляре по resolved-имени виртуального файла: повторный вызов с тем же именем вернёт **старый** контент — для нового содержимого либо `clearCache()`, либо новое имя.
 - Прочитанные файлы кэшируются в экземпляре: один экземпляр удобно использовать для нескольких связанных файлов. Если исходники изменились — `dresscode.clearCache()` (кэш не перепроверяется по диску) либо новый экземпляр.
 - `setPrivateNamesDict(names)` / `getPrivateNamesDict()` — то, что CLI делает через `--private-dict`.
 
