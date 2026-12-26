@@ -18,5 +18,5 @@ var Foo = {};
 R['Foo'] = Foo;
 R['Foo.Array'] = function() {};
 R['Foo.Base'] = function() {};
-R['Foo.Array'].superclass = R['Foo.Base'].prototype;
-R['Foo.Array'].superclass.constructor.call(this);
+R['Foo.Array.superclass'] = R['Foo.Base'].prototype;
+R['Foo.Array.superclass'].constructor.call(this);
