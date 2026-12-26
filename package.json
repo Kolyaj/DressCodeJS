@@ -1,6 +1,6 @@
 {
     "name": "dresscodejs",
-    "version": "2.0.8",
+    "version": "2.1.0",
     "dependencies": {
         "commander": "^5.1.0",
         "esprima-next": "^6.0.3",
